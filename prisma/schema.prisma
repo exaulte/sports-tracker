@@ -1,0 +1,21 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Game {
+  id        String   @id
+  sport     String
+  league    String?
+  leagueId  String?
+  homeTeam  String
+  awayTeam  String
+  homeScore Int?
+  awayScore Int?
+  status    String?
+  startTime DateTime
+  updatedAt DateTime @updatedAt
+}

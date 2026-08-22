@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Live Sports Tracker
 
-## Getting Started
+A real-time score tracker for soccer and basketball, built to follow select leagues — Premier League, La Liga, and the NBA — with live scores, match status, and expandable team rosters.
 
-First, run the development server:
+## Overview
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+This app pulls live and upcoming match data for chosen leagues and displays it in a clean, dark-themed interface. Clicking on a team reveals its current roster, including player names, positions, and nationalities. Scores refresh automatically in the background, so the page always reflects the latest state of the game without needing a manual reload.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Features
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- **Live scores** for Premier League and La Liga soccer matches, refreshed every 15 seconds
+- **NBA game tracking**, refreshed every 60 seconds
+- **Expandable team rosters** — click any team name to see its players
+- **Persistent game history** stored in a PostgreSQL database, so past results aren't lost between sessions
+- **Responsive, dark-themed interface** with gradient accents and a soft ambient cursor glow
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Tech Stack
 
-## Learn More
+- **Framework**: Next.js (App Router)
+- **Database**: PostgreSQL, hosted on Neon
+- **ORM**: Prisma, using the driver adapter pattern for serverless compatibility
+- **Data source**: TheSportsDB API
+- **Styling**: Tailwind CSS
+- **Deployment**: Vercel
 
-To learn more about Next.js, take a look at the following resources:
+## Leagues Tracked
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Sport | League |
+|---|---|
+| Soccer | Premier League |
+| Soccer | La Liga |
+| Basketball | NBA |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+League selections are configurable and can be expanded to include additional competitions.
 
-## Deploy on Vercel
+## Data Notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Live in-game data availability varies by sport and league on the free tier of TheSportsDB. Soccer coverage is generally reliable; basketball live scores are less consistent, so the app falls back to scheduled/upcoming game data when live scores aren't available. Player rosters are static (bio-level) data rather than live, in-game statistics.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Live Demo
+
+Deployed on Vercel — scores update automatically as games progress.

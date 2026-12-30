@@ -13,7 +13,7 @@ A real-time score tracker for the Premier League, La Liga, and the NBA — live 
 - **Expandable team rosters** — click any team name to see its players with position and nationality (cached after first load).
 - **Resilient data layer** — leagues are fetched in parallel with timeouts; if one league's feed fails, the rest still render and the UI names the missing league. Error state with retry, last-updated timestamp, no loading flicker on background refresh.
 - **Best-effort game-history persistence** in PostgreSQL (Neon) via Prisma — if `DATABASE_URL` is unset or the DB is unreachable, scores still serve.
-- **Responsive, dark-themed interface** with gradient accents and a soft ambient cursor glow.
+- **Responsive, dark-themed interface** — layered ink-navy backdrop with league color accents (Premier League purple, La Liga orange, NBA blue), sticky header, sliding segmented controls, prominent team badges with hero scores, pulsing live indicators, skeleton loading states, and reduced-motion support.
 
 ## Tech stack
 

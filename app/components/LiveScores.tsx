@@ -8,6 +8,7 @@ import type { LeagueStandings } from '../../lib/standings';
 import type { HeadToHeadSummary } from '../../lib/match';
 import { filterFavoriteGames, sortFavoritesFirst } from '../../lib/favorites';
 import { useFavorites } from './useFavorites';
+import { leagueTheme } from './leagueTheme';
 import Standings from './Standings';
 
 interface GamesResponse {
@@ -175,6 +176,8 @@ export default function LiveScores() {
     return favoritesOnly ? filterFavoriteGames(pinned, favorites) : pinned;
   }, [games, favorites, favoritesOnly]);
 
+  const liveCount = useMemo(() => games.filter((g) => g.isLive).length, [games]);
+
   const starButton = (teamId: string | null, name: string) => {
     if (!teamId) return null;
     const favorite = isFavoriteTeam(teamId);
@@ -184,8 +187,11 @@ export default function LiveScores() {
         onClick={() => toggleFavoriteTeam({ id: teamId, name })}
         aria-pressed={favorite}
         aria-label={`${favorite ? 'Remove' : 'Add'} ${name} ${favorite ? 'from' : 'to'} favorites`}
-        className={`text-base leading-none transition-colors ${
-          favorite ? 'text-amber-300' : 'text-zinc-600 hover:text-amber-300'
+        title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+        className={`flex h-7 w-7 flex-none items-center justify-center rounded-full text-sm leading-none transition-all duration-200 ${
+          favorite
+            ? 'bg-amber-400/15 text-amber-300'
+            : 'text-slate-600 opacity-0 hover:bg-white/10 hover:text-amber-300 focus-visible:opacity-100 group-hover:opacity-100 max-sm:opacity-60'
         }`}
       >
         {favorite ? '★' : '☆'}
@@ -197,289 +203,458 @@ export default function LiveScores() {
     const teamId = side === 'home' ? game.homeTeamId : game.awayTeamId;
     const name = side === 'home' ? game.homeTeam : game.awayTeam;
     const badge = side === 'home' ? game.homeBadge : game.awayBadge;
+    const score = side === 'home' ? game.homeScore : game.awayScore;
+    const other = side === 'home' ? game.awayScore : game.homeScore;
+    const decided = game.state === 'post' && score !== null && other !== null && score !== other;
+    const winner = decided && score > other;
+    const loser = decided && score < other;
     return (
-      <span className="flex items-center gap-2">
-        {badge && (
-          <Image src={badge} alt="" width={22} height={22} className="h-[22px] w-[22px] object-contain" unoptimized />
-        )}
+      <div className="flex items-center gap-3 py-1.5">
+        <span className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-white/[0.06] ring-1 ring-white/10">
+          {badge ? (
+            <Image
+              src={badge}
+              alt=""
+              width={28}
+              height={28}
+              className="h-7 w-7 object-contain drop-shadow"
+              unoptimized
+            />
+          ) : (
+            <span className="text-xs font-bold text-slate-400">{name.slice(0, 2).toUpperCase()}</span>
+          )}
+        </span>
         <button
           type="button"
           onClick={() => void toggleRoster(teamId, game.leagueId)}
           aria-expanded={teamId !== null && expandedTeam === teamId}
-          className="font-semibold text-white text-left hover:text-blue-400 transition-colors"
+          title="View roster"
+          className={`min-w-0 flex-1 truncate text-left text-[15px] tracking-tight transition-colors hover:text-white ${
+            winner ? 'font-bold text-white' : loser ? 'font-medium text-slate-400' : 'font-semibold text-slate-100'
+          }`}
         >
           {name}
         </button>
         {starButton(teamId, name)}
-      </span>
+        <span
+          className={`w-10 flex-none text-right text-[26px] leading-none font-extrabold tracking-tight tabular-nums ${
+            game.isLive ? 'text-white' : winner ? 'text-white' : loser ? 'text-slate-500' : 'text-slate-200'
+          }`}
+        >
+          {score ?? '–'}
+        </span>
+      </div>
     );
   };
 
-  const tabClass = (active: boolean) =>
-    `px-5 py-2.5 rounded-full capitalize text-sm font-medium transition-all duration-200 ${
-      active
-        ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg shadow-blue-500/30'
-        : 'bg-white/5 text-zinc-300 border border-white/10 hover:bg-white/10 hover:border-white/20'
-    }`;
+  const segmented = <T extends string>(
+    label: string,
+    options: readonly T[],
+    value: T,
+    onChange: (next: T) => void,
+  ) => {
+    const index = options.indexOf(value);
+    return (
+      <div
+        role="tablist"
+        aria-label={label}
+        className="relative grid rounded-full border border-white/10 bg-black/30 p-1 shadow-inner shadow-black/40"
+        style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      >
+        <span
+          aria-hidden
+          className="absolute top-1 bottom-1 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 shadow-lg shadow-violet-500/30 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            width: `calc(${100 / options.length}% - 4px)`,
+            transform: `translateX(calc(${index * 100}% + 4px))`,
+          }}
+        />
+        {options.map((option) => (
+          <button
+            key={option}
+            type="button"
+            role="tab"
+            aria-selected={value === option}
+            onClick={() => onChange(option)}
+            className={`relative z-10 rounded-full px-4 py-2 text-[13px] font-semibold capitalize transition-colors duration-200 sm:px-5 ${
+              value === option ? 'text-white' : 'text-slate-400 hover:text-slate-100'
+            }`}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  const skeletonCards = (
+    <div className="grid gap-3.5" aria-busy="true" aria-label="Loading scores">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="rounded-3xl border border-white/[0.07] bg-white/[0.03] p-5">
+          <div className="skeleton h-3 w-28 rounded-full" />
+          <div className="mt-4 flex items-center gap-3">
+            <div className="skeleton h-10 w-10 rounded-xl" />
+            <div className="skeleton h-4 w-40 rounded-full" />
+            <div className="skeleton ml-auto h-7 w-8 rounded-lg" />
+          </div>
+          <div className="mt-2 flex items-center gap-3">
+            <div className="skeleton h-10 w-10 rounded-xl" />
+            <div className="skeleton h-4 w-32 rounded-full" />
+            <div className="skeleton ml-auto h-7 w-8 rounded-lg" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const emptyPanel = (title: string, body: string) => (
+    <div className="rounded-3xl border border-dashed border-white/15 bg-white/[0.02] px-6 py-14 text-center">
+      <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.06] text-xl ring-1 ring-white/10">
+        ◌
+      </div>
+      <p className="font-semibold text-slate-100">{title}</p>
+      <p className="mx-auto mt-1.5 max-w-sm text-sm text-slate-400">{body}</p>
+    </div>
+  );
 
   return (
-    <div className="relative z-10 max-w-3xl mx-auto px-6 py-16">
-      <div className="mb-12 text-center">
-        <h1 className="text-4xl font-bold tracking-tight bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-          Live Sports Tracker
-        </h1>
-        {lastUpdated && view === 'scores' && (
-          <p className="mt-3 text-xs text-zinc-500">
-            Updated {lastUpdated.toLocaleTimeString()} · refreshes every{' '}
-            {REFRESH_MS[sport] / 1000}s
+    <div className="relative z-10">
+      {/* Sticky top bar */}
+      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#060a13]/75 backdrop-blur-xl">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4 sm:px-6">
+          <a href="#" className="flex items-center gap-2.5" aria-label="Live Sports Tracker home">
+            <span className="flex items-center gap-1.5 rounded-md bg-[#ff3b57] px-1.5 py-0.5 text-[10px] font-black tracking-[0.14em] text-white">
+              <span className="live-dot live-dot-white" />
+              LIVE
+            </span>
+            <span className="text-[15px] font-extrabold tracking-tight text-white">
+              Sports<span className="text-slate-400"> Tracker</span>
+            </span>
+          </a>
+          {lastUpdated && view === 'scores' && (
+            <p className="hidden items-center gap-2 text-xs text-slate-500 tabular-nums sm:flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              Updated {lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}
+              <span className="text-slate-600">· every {REFRESH_MS[sport] / 1000}s</span>
+            </p>
+          )}
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-3xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14">
+        {/* Hero */}
+        <div className="rise mb-9">
+          <p className="mb-3 flex items-center gap-2 text-[11px] font-bold tracking-[0.22em] text-slate-400 uppercase">
+            <span className="h-px w-6 bg-gradient-to-r from-violet-400 to-transparent" />
+            Premier League · La Liga · NBA
           </p>
-        )}
-      </div>
-
-      <div className="flex justify-center gap-3 mb-4" role="tablist" aria-label="Sport">
-        {(Object.keys(LEAGUES) as SportKey[]).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={sport === key}
-            onClick={() => {
-              if (key !== sport) {
-                setLoading(true);
-                setError(null);
-                setExpandedMatch(null);
-                setSport(key);
-              }
-            }}
-            className={tabClass(sport === key)}
-          >
-            {key}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex justify-center gap-3 mb-10" role="tablist" aria-label="View">
-        {(['scores', 'standings'] as View[]).map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={view === key}
-            onClick={() => setView(key)}
-            className={tabClass(view === key)}
-          >
-            {key}
-          </button>
-        ))}
-      </div>
-
-      {view === 'standings' ? (
-        <Standings
-          sport={sport}
-          standings={standings}
-          failedLeagues={standingsFailed}
-          loading={standingsLoading}
-          error={standingsError}
-          onRetry={() => void fetchStandings(sport)}
-          isFavorite={isFavoriteTeam}
-          onToggleFavorite={toggleFavoriteTeam}
-        />
-      ) : (
-        <>
-          <div className="flex justify-center mb-6">
-            <button
-              type="button"
-              aria-pressed={favoritesOnly}
-              onClick={() => setFavoritesOnly((v) => !v)}
-              className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
-                favoritesOnly
-                  ? 'bg-amber-400/20 text-amber-200 border border-amber-300/40'
-                  : 'bg-white/5 text-zinc-400 border border-white/10 hover:bg-white/10'
-              }`}
-            >
-              ★ Favorites only{favorites.length > 0 ? ` (${favorites.length})` : ''}
-            </button>
+          <h1 className="text-[42px] leading-[0.98] font-black tracking-[-0.035em] text-white sm:text-6xl">
+            Every score.
+            <br />
+            <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-orange-300 bg-clip-text text-transparent">
+              One glance.
+            </span>
+          </h1>
+          <div className="mt-6 flex flex-wrap gap-2 text-xs font-medium text-slate-300">
+            <span className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
+              <span className="live-dot" />
+              {liveCount > 0 ? `${liveCount} live now` : 'No live games'}
+            </span>
+            <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 tabular-nums">
+              {games.length} {sport === 'soccer' ? 'fixtures' : 'games'} in window
+            </span>
+            <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 tabular-nums">
+              <span className="text-amber-300">★</span> {favorites.length}{' '}
+              {favorites.length === 1 ? 'favorite' : 'favorites'}
+            </span>
           </div>
+        </div>
 
-          {loading && <p className="text-center text-zinc-400 animate-pulse">Loading...</p>}
+        {/* Controls */}
+        <div className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          {segmented('Sport', Object.keys(LEAGUES) as SportKey[], sport, (key) => {
+            if (key !== sport) {
+              setLoading(true);
+              setError(null);
+              setExpandedMatch(null);
+              setSport(key);
+            }
+          })}
+          {segmented('View', ['scores', 'standings'] as const, view, setView)}
+        </div>
 
-          {!loading && error && (
-            <div className="text-center" role="alert">
-              <p className="text-red-300">{error}</p>
+        {view === 'standings' ? (
+          <Standings
+            sport={sport}
+            standings={standings}
+            failedLeagues={standingsFailed}
+            loading={standingsLoading}
+            error={standingsError}
+            onRetry={() => void fetchStandings(sport)}
+            isFavorite={isFavoriteTeam}
+            onToggleFavorite={toggleFavoriteTeam}
+          />
+        ) : (
+          <>
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="text-[11px] font-bold tracking-[0.22em] text-slate-500 uppercase">
+                {favoritesOnly ? 'Favorite teams' : 'Matches'}
+              </h2>
               <button
                 type="button"
-                onClick={() => void fetchGames(sport)}
-                className="mt-4 px-5 py-2 rounded-full bg-white/10 text-white text-sm hover:bg-white/20 transition-colors"
+                aria-pressed={favoritesOnly}
+                onClick={() => setFavoritesOnly((v) => !v)}
+                className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
+                  favoritesOnly
+                    ? 'border-amber-300/40 bg-amber-400/15 text-amber-200 shadow-lg shadow-amber-400/10'
+                    : 'border-white/10 bg-white/[0.04] text-slate-400 hover:border-white/20 hover:text-slate-100'
+                }`}
               >
-                Retry
+                <span className="text-amber-300">★</span> Favorites only
+                {favorites.length > 0 ? ` (${favorites.length})` : ''}
               </button>
             </div>
-          )}
 
-          {!loading && !error && failedLeagues.length > 0 && (
-            <p className="text-center text-amber-300/90 text-sm mb-6" role="status">
-              {failedLeagues.join(', ')} data is temporarily unavailable — showing the rest.
-            </p>
-          )}
+            {loading && skeletonCards}
 
-          {!loading && !error && visibleGames.length === 0 && (
-            <p className="text-center text-zinc-400">
-              {favoritesOnly
-                ? 'No favorite-team games right now. Star a team to pin its games here.'
-                : 'No games found right now.'}
-            </p>
-          )}
-
-          <div className="grid gap-4">
-            {visibleGames.map((game) => {
-              const h2h = h2hCache[game.id];
-              const startLabel = formatStart(game.startTime);
-              return (
-                <div
-                  key={game.id}
-                  className="rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm p-5"
+            {!loading && error && (
+              <div
+                className="rounded-3xl border border-red-400/25 bg-red-500/[0.07] px-6 py-12 text-center"
+                role="alert"
+              >
+                <p className="font-semibold text-red-200">Scores unavailable</p>
+                <p className="mx-auto mt-1.5 max-w-sm text-sm text-red-200/70">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => void fetchGames(sport)}
+                  className="mt-5 rounded-full bg-white px-5 py-2 text-sm font-semibold text-slate-900 transition-transform duration-200 hover:scale-[1.03] active:scale-95"
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex flex-col gap-1">
-                      <span className="text-xs uppercase tracking-wide text-blue-400/80 font-medium mb-1">
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {!loading && !error && failedLeagues.length > 0 && (
+              <p
+                className="mb-5 flex items-center gap-2.5 rounded-2xl border border-amber-300/25 bg-amber-400/[0.08] px-4 py-3 text-sm text-amber-200"
+                role="status"
+              >
+                <span aria-hidden>⚠</span>
+                {failedLeagues.join(', ')} data is temporarily unavailable — showing the rest.
+              </p>
+            )}
+
+            {!loading &&
+              !error &&
+              visibleGames.length === 0 &&
+              (favoritesOnly
+                ? emptyPanel(
+                    'No favorite-team games right now',
+                    'Star a team on any match card and its games will pin to the top here.',
+                  )
+                : emptyPanel('No games found right now', 'Check back soon — the window refreshes automatically.'))}
+
+            <div className="grid gap-3.5">
+              {visibleGames.map((game, i) => {
+                const h2h = h2hCache[game.id];
+                const startLabel = formatStart(game.startTime);
+                const theme = leagueTheme(game.leagueId);
+                return (
+                  <article
+                    key={game.id}
+                    style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }}
+                    className={`rise group relative overflow-hidden rounded-3xl border bg-gradient-to-b from-white/[0.055] to-white/[0.025] p-5 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.9)] backdrop-blur-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_24px_48px_-20px_rgba(0,0,0,0.95)] ${theme.border} ${
+                      game.isLive ? 'border-red-400/35' : 'border-white/[0.08]'
+                    }`}
+                  >
+                    <span aria-hidden className={`absolute inset-y-0 left-0 w-[3px] ${theme.bar} opacity-80`} />
+                    <div className="mb-2 flex items-center justify-between gap-3 pl-1">
+                      <span
+                        className={`text-[11px] font-black tracking-[0.18em] uppercase ${theme.text}`}
+                      >
                         {game.league}
                       </span>
+                      {game.isLive ? (
+                        <span className="flex items-center gap-2 rounded-full border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-[11px] font-black tracking-wider text-red-300 uppercase">
+                          <span className="live-dot" />
+                          Live{game.status ? ` · ${game.status}` : ''}
+                        </span>
+                      ) : (
+                        <span className="rounded-full border border-white/10 bg-black/25 px-2.5 py-1 text-[11px] font-semibold text-slate-300 tabular-nums">
+                          {game.state === 'pre' && startLabel
+                            ? startLabel
+                            : (game.status ?? 'Scheduled')}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="pl-1">
                       {teamRow(game, 'home')}
+                      <div className="my-0.5 ml-[52px] border-t border-white/[0.06]" />
                       {teamRow(game, 'away')}
                     </div>
 
-                    <div className="flex flex-col items-end gap-1">
-                      <span className="font-bold text-2xl text-white tabular-nums">
-                        {game.homeScore ?? '–'} : {game.awayScore ?? '–'}
-                      </span>
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded-full ${
-                          game.isLive
-                            ? 'bg-red-500/20 text-red-300 border border-red-400/40'
-                            : 'bg-white/10 text-zinc-300'
-                        }`}
-                      >
-                        {game.isLive
-                          ? `● LIVE ${game.status ?? ''}`.trim()
-                          : (game.status ?? 'Scheduled')}
+                    <div className="mt-3 flex items-center justify-between gap-3 border-t border-white/[0.06] pt-3 pl-1">
+                      <span className="min-w-0 truncate text-xs text-slate-500">
+                        {game.venue ?? (startLabel ? `Kickoff ${startLabel}` : '')}
                       </span>
                       <button
                         type="button"
                         onClick={() => void toggleMatchDetail(game)}
                         aria-expanded={expandedMatch === game.id}
-                        className="mt-1 text-xs text-blue-300 hover:text-blue-200 transition-colors"
+                        className="flex flex-none items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 transition-all duration-200 hover:border-white/25 hover:bg-white/[0.09]"
                       >
                         {expandedMatch === game.id ? 'Hide details' : 'Match details'}
+                        <span
+                          aria-hidden
+                          className={`inline-block transition-transform duration-300 ${
+                            expandedMatch === game.id ? 'rotate-180' : ''
+                          }`}
+                        >
+                          ▾
+                        </span>
                       </button>
                     </div>
-                  </div>
 
-                  {expandedMatch === game.id && (
-                    <div className="mt-4 pt-4 border-t border-white/10 text-sm text-zinc-300">
-                      <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
-                        {startLabel && (
-                          <>
-                            <dt className="text-zinc-500">Kickoff</dt>
-                            <dd>{startLabel}</dd>
-                          </>
-                        )}
-                        {game.venue && (
-                          <>
-                            <dt className="text-zinc-500">Venue</dt>
-                            <dd>{game.venue}</dd>
-                          </>
-                        )}
-                        {game.round && (
-                          <>
-                            <dt className="text-zinc-500">Round</dt>
-                            <dd>{game.round}</dd>
-                          </>
-                        )}
-                        <dt className="text-zinc-500">League</dt>
-                        <dd>{game.league}</dd>
-                        <dt className="text-zinc-500">Status</dt>
-                        <dd>{game.isLive ? `Live (${game.status ?? ''})` : (game.status ?? 'Scheduled')}</dd>
-                      </dl>
-
-                      <h3 className="mt-4 mb-2 font-semibold text-white">Head-to-head</h3>
-                      {h2hLoading === game.id && (
-                        <p className="text-zinc-400">Loading past meetings...</p>
-                      )}
-                      {h2hLoading !== game.id && h2hError && (
-                        <p className="text-red-300" role="alert">
-                          {h2hError}
-                        </p>
-                      )}
-                      {h2hLoading !== game.id && !h2hError && h2h && (
-                        <>
-                          {h2h.meetings.length === 0 ? (
-                            <p className="text-zinc-400">No meetings yet this season.</p>
-                          ) : (
+                    {expandedMatch === game.id && (
+                      <div className="expand-in mt-4 rounded-2xl bg-black/25 p-4 text-sm text-slate-300 ring-1 ring-white/[0.07]">
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-1.5">
+                          {startLabel && (
                             <>
-                              <p className="text-xs text-zinc-400 mb-2">
-                                This season: {game.homeTeam} {h2h.homeWins} wins ·{' '}
-                                {h2h.draws} draws · {game.awayTeam} {h2h.awayWins} wins
-                              </p>
-                              <ul className="grid gap-1">
-                                {h2h.meetings.map((m) => (
-                                  <li key={m.id} className="flex justify-between gap-3">
-                                    <span>
-                                      {m.homeTeam} vs {m.awayTeam}
-                                    </span>
-                                    <span className="tabular-nums text-white">
-                                      {m.homeScore} : {m.awayScore}
-                                    </span>
-                                    <span className="text-zinc-500">
-                                      {formatStart(m.startTime) ?? ''}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
+                              <dt className="text-[11px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+                                Kickoff
+                              </dt>
+                              <dd>{startLabel}</dd>
                             </>
                           )}
-                        </>
-                      )}
-                    </div>
-                  )}
+                          {game.venue && (
+                            <>
+                              <dt className="text-[11px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+                                Venue
+                              </dt>
+                              <dd>{game.venue}</dd>
+                            </>
+                          )}
+                          {game.round && (
+                            <>
+                              <dt className="text-[11px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+                                Round
+                              </dt>
+                              <dd>{game.round}</dd>
+                            </>
+                          )}
+                          <dt className="text-[11px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+                            League
+                          </dt>
+                          <dd>{game.league}</dd>
+                          <dt className="text-[11px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+                            Status
+                          </dt>
+                          <dd>
+                            {game.isLive ? `Live (${game.status ?? ''})` : (game.status ?? 'Scheduled')}
+                          </dd>
+                        </dl>
 
-                  {(expandedTeam === game.homeTeamId || expandedTeam === game.awayTeamId) &&
-                    expandedTeam !== null && (
-                      <div className="mt-4 pt-4 border-t border-white/10">
-                        {rosterLoading === expandedTeam && (
-                          <p className="text-sm text-zinc-400">Loading roster...</p>
+                        <h3 className="mt-5 mb-2 text-[11px] font-black tracking-[0.18em] text-slate-400 uppercase">
+                          Head-to-head
+                        </h3>
+                        {h2hLoading === game.id && (
+                          <div className="grid gap-2" aria-busy="true" aria-label="Loading past meetings">
+                            <div className="skeleton h-4 w-3/4 rounded-full" />
+                            <div className="skeleton h-4 w-1/2 rounded-full" />
+                          </div>
                         )}
-                        {rosterLoading !== expandedTeam && rosterError && (
-                          <p className="text-sm text-red-300" role="alert">
-                            {rosterError}
+                        {h2hLoading !== game.id && h2hError && (
+                          <p className="text-red-300" role="alert">
+                            {h2hError}
                           </p>
                         )}
-                        {rosterLoading !== expandedTeam && !rosterError && (
-                          <div className="grid grid-cols-2 gap-2">
-                            {(rosterCache[expandedTeam] || []).slice(0, 12).map((player) => (
-                              <div key={player.id} className="text-sm">
-                                <span className="text-white font-medium">{player.name}</span>
-                                <span className="text-zinc-400 text-xs block">
-                                  {[player.position, player.nationality]
-                                    .filter(Boolean)
-                                    .join(' · ')}
-                                </span>
-                              </div>
-                            ))}
-                            {(rosterCache[expandedTeam] || []).length === 0 && (
-                              <p className="text-sm text-zinc-400 col-span-2">
-                                No roster data available.
-                              </p>
+                        {h2hLoading !== game.id && !h2hError && h2h && (
+                          <>
+                            {h2h.meetings.length === 0 ? (
+                              <p className="text-slate-400">No meetings yet this season.</p>
+                            ) : (
+                              <>
+                                <p className="mb-2.5 text-xs text-slate-400">
+                                  This season: {game.homeTeam} {h2h.homeWins} wins · {h2h.draws}{' '}
+                                  draws · {game.awayTeam} {h2h.awayWins} wins
+                                </p>
+                                <ul className="grid gap-1">
+                                  {h2h.meetings.map((m) => (
+                                    <li
+                                      key={m.id}
+                                      className="flex items-baseline justify-between gap-3 rounded-lg bg-white/[0.03] px-3 py-2"
+                                    >
+                                      <span className="min-w-0 truncate">
+                                        {m.homeTeam} vs {m.awayTeam}
+                                      </span>
+                                      <span className="flex-none font-bold text-white tabular-nums">
+                                        {m.homeScore} : {m.awayScore}
+                                      </span>
+                                      <span className="hidden flex-none text-xs text-slate-500 sm:block">
+                                        {formatStart(m.startTime) ?? ''}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </>
                             )}
-                          </div>
+                          </>
                         )}
                       </div>
                     )}
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
+
+                    {(expandedTeam === game.homeTeamId || expandedTeam === game.awayTeamId) &&
+                      expandedTeam !== null && (
+                        <div className="expand-in mt-4 rounded-2xl bg-black/25 p-4 ring-1 ring-white/[0.07]">
+                          <h3 className="mb-3 text-[11px] font-black tracking-[0.18em] text-slate-400 uppercase">
+                            Roster
+                          </h3>
+                          {rosterLoading === expandedTeam && (
+                            <div className="grid grid-cols-2 gap-2.5" aria-busy="true" aria-label="Loading roster">
+                              {[0, 1, 2, 3].map((n) => (
+                                <div key={n}>
+                                  <div className="skeleton h-4 w-24 rounded-full" />
+                                  <div className="skeleton mt-1.5 h-3 w-16 rounded-full" />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {rosterLoading !== expandedTeam && rosterError && (
+                            <p className="text-sm text-red-300" role="alert">
+                              {rosterError}
+                            </p>
+                          )}
+                          {rosterLoading !== expandedTeam && !rosterError && (
+                            <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 min-[420px]:grid-cols-2">
+                              {(rosterCache[expandedTeam] || []).slice(0, 12).map((player) => (
+                                <div key={player.id} className="flex items-baseline justify-between gap-2 text-sm">
+                                  <span className="min-w-0 truncate font-medium text-slate-100">
+                                    {player.name}
+                                  </span>
+                                  <span className="flex-none text-[11px] tracking-wide text-slate-500 uppercase">
+                                    {[player.position, player.nationality].filter(Boolean).join(' · ')}
+                                  </span>
+                                </div>
+                              ))}
+                              {(rosterCache[expandedTeam] || []).length === 0 && (
+                                <p className="text-sm text-slate-400">No roster data available.</p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        <footer className="mt-14 border-t border-white/[0.06] pt-6 text-center text-xs text-slate-600">
+          Scores via ESPN · refreshes automatically · star a team to pin its games
+        </footer>
+      </div>
     </div>
   );
 }

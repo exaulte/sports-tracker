@@ -9,3 +9,7 @@ export const LEAGUES = {
 } as const;
 
 export type SportKey = keyof typeof LEAGUES;
+
+export function isSportKey(value: string | null): value is SportKey {
+  return value !== null && value in LEAGUES;
+}

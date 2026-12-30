@@ -1,70 +1,80 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '../../../lib/prisma';
-import { LEAGUES } from '../../../lib/leagues';
+import { getPrisma } from '../../../lib/prisma';
+import { LEAGUES, isSportKey } from '../../../lib/leagues';
+import { normalizeEvents, prepareGames, type Game } from '../../../lib/games';
+import { fetchLeagueLive, fetchLeagueUpcoming } from '../../../lib/sportsdb';
 
-const API_KEY = process.env.SPORTS_API_KEY || '3';
-const BASE_URL = `https://www.thesportsdb.com/api/v1/json/${API_KEY}`;
+export const dynamic = 'force-dynamic';
 
-async function fetchLeagueLive(leagueId: string, sportLabel: string) {
-  const res = await fetch(`${BASE_URL}/livescore.php?s=${sportLabel}`);
-  if (!res.ok) return [];
-  const data = await res.json();
-  const events = data.events ?? [];
-  return events.filter((e: any) => e.idLeague === leagueId);
-}
+const SPORT_LABEL = { soccer: 'Soccer', basketball: 'Basketball' } as const;
 
-async function fetchLeagueUpcoming(leagueId: string) {
-  const res = await fetch(`${BASE_URL}/eventsnextleague.php?id=${leagueId}`);
-  if (!res.ok) return [];
-  const data = await res.json();
-  return data.events ?? [];
+/** Best-effort persistence; never blocks or fails the response. */
+async function persist(games: Game[], sportLabel: string): Promise<void> {
+  const prisma = getPrisma();
+  if (!prisma || games.length === 0) return;
+  try {
+    await prisma.$transaction(
+      games.map((game) =>
+        prisma.game.upsert({
+          where: { id: game.id },
+          update: { homeScore: game.homeScore, awayScore: game.awayScore, status: game.status },
+          create: {
+            id: game.id,
+            sport: sportLabel,
+            league: game.league,
+            leagueId: game.leagueId,
+            homeTeam: game.homeTeam,
+            awayTeam: game.awayTeam,
+            homeScore: game.homeScore,
+            awayScore: game.awayScore,
+            status: game.status,
+            startTime: game.startTime ? new Date(game.startTime) : new Date(),
+          },
+        }),
+      ),
+    );
+  } catch (err) {
+    console.error('Game persistence failed (serving scores anyway):', err);
+  }
 }
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const sport = (searchParams.get('sport') || 'soccer') as keyof typeof LEAGUES;
-  const sportLabel = sport === 'soccer' ? 'Soccer' : 'Basketball';
-
-  const leagues = LEAGUES[sport] || [];
-  let events: any[] = [];
-
-  for (const league of leagues) {
-    const live = await fetchLeagueLive(league.id, sportLabel);
-    if (live.length > 0) {
-      events = events.concat(live.map((e: any) => ({ ...e, __league: league.name })));
-    } else {
-      const upcoming = await fetchLeagueUpcoming(league.id);
-      events = events.concat(upcoming.map((e: any) => ({ ...e, __league: league.name })));
-    }
+  const sportParam = searchParams.get('sport') ?? 'soccer';
+  if (!isSportKey(sportParam)) {
+    return NextResponse.json(
+      { error: `Unknown sport "${sportParam}". Use one of: ${Object.keys(LEAGUES).join(', ')}` },
+      { status: 400 },
+    );
   }
+  const sportLabel = SPORT_LABEL[sportParam];
 
-  for (const event of events) {
-    if (!event?.idEvent) continue;
-    try {
-      await prisma.game.upsert({
-        where: { id: event.idEvent },
-        update: {
-          homeScore: event.intHomeScore ? parseInt(event.intHomeScore) : null,
-          awayScore: event.intAwayScore ? parseInt(event.intAwayScore) : null,
-          status: event.strStatus || null,
-        },
-        create: {
-          id: event.idEvent,
-          sport: sportLabel,
-          league: event.__league,
-          leagueId: event.idLeague,
-          homeTeam: event.strHomeTeam,
-          awayTeam: event.strAwayTeam,
-          homeScore: event.intHomeScore ? parseInt(event.intHomeScore) : null,
-          awayScore: event.intAwayScore ? parseInt(event.intAwayScore) : null,
-          status: event.strStatus || null,
-          startTime: new Date(`${event.dateEvent}T${event.strTime || '00:00:00'}`),
-        },
-      });
-    } catch (err) {
-      console.error('Upsert failed for event', event.idEvent, err);
+  // Fetch leagues in parallel; one league failing must not sink the rest.
+  const results = await Promise.allSettled(
+    LEAGUES[sportParam].map(async (league) => {
+      const live = await fetchLeagueLive(league.id, sportLabel);
+      const raw = live.length > 0 ? live : await fetchLeagueUpcoming(league.id);
+      return normalizeEvents(raw, league.name);
+    }),
+  );
+
+  const games: Game[] = [];
+  const failedLeagues: string[] = [];
+  results.forEach((result, i) => {
+    if (result.status === 'fulfilled') games.push(...result.value);
+    else {
+      failedLeagues.push(LEAGUES[sportParam][i].name);
+      console.error(`League fetch failed: ${LEAGUES[sportParam][i].name}`, result.reason);
     }
-  }
+  });
 
-  return NextResponse.json(events);
+  const prepared = prepareGames(games);
+  // Fire-and-forget: response latency shouldn't wait on the database.
+  void persist(prepared, sportLabel);
+
+  return NextResponse.json({
+    games: prepared,
+    failedLeagues,
+    fetchedAt: new Date().toISOString(),
+  });
 }

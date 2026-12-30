@@ -1,42 +1,78 @@
 # Live Sports Tracker
 
-A real-time score tracker for soccer and basketball, built to follow select leagues — Premier League, La Liga, and the NBA — with live scores, match status, and expandable team rosters.
-
-## Overview
-
-This app pulls live and upcoming match data for chosen leagues and displays it in a clean, dark-themed interface. Clicking on a team reveals its current roster, including player names, positions, and nationalities. Scores refresh automatically in the background, so the page always reflects the latest state of the game without needing a manual reload.
+A real-time score tracker for soccer and basketball — Premier League, La Liga, and the NBA — with live scores, match status, and expandable team rosters.
 
 ## Features
 
-- **Live scores** for Premier League and La Liga soccer matches, refreshed every 15 seconds
-- **NBA game tracking**, refreshed every 60 seconds
-- **Expandable team rosters** — click any team name to see its players
-- **Persistent game history** stored in a PostgreSQL database, so past results aren't lost between sessions
-- **Responsive, dark-themed interface** with gradient accents and a soft ambient cursor glow
+- **Live scores** for Premier League and La Liga, refreshed every 15 seconds; NBA every 60 seconds. Live games sort first and carry a LIVE badge.
+- **Expandable team rosters** — click any team name to see its players (cached after first load).
+- **Resilient data layer** — leagues are fetched in parallel with timeouts; if one league's feed fails, the rest still render and the UI says which league is missing. Error state with retry, last-updated timestamp, no loading flicker on background refresh.
+- **Persistent game history** in PostgreSQL (Neon) via Prisma — best-effort: if `DATABASE_URL` is unset or the DB is unreachable, scores still serve.
+- **Responsive, dark-themed interface** with gradient accents and a soft ambient cursor glow.
 
-## Tech Stack
+## Tech stack
 
-- **Framework**: Next.js (App Router)
-- **Database**: PostgreSQL, hosted on Neon
-- **ORM**: Prisma, using the driver adapter pattern for serverless compatibility
+- **Framework**: Next.js 16 (App Router) + React 19 + TypeScript
+- **Database**: PostgreSQL (Neon), Prisma 7 with the driver-adapter pattern for serverless
 - **Data source**: TheSportsDB API
-- **Styling**: Tailwind CSS
-- **Deployment**: Vercel
+- **Styling**: Tailwind CSS 4
+- **Tests**: Vitest
 
-## Leagues Tracked
+## Architecture
 
-| Sport | League |
+```
+app/
+  page.tsx                  server shell
+  components/LiveScores.tsx client: polling, sport tabs, rosters
+  api/games/route.ts        parallel league fetch -> normalize -> sort -> persist (best-effort)
+  api/players/route.ts      roster lookup with param validation
+lib/
+  leagues.ts                tracked leagues + sport validation
+  games.ts                  pure logic: normalize, dedupe, live-first sort, grouping (unit-tested)
+  sportsdb.ts               TheSportsDB client (timeout, typed responses)
+  prisma.ts                 lazy client; null when DATABASE_URL unset
+prisma/schema.prisma        Game model
+tests/games.test.ts         Vitest suite for lib/games.ts
+```
+
+`GET /api/games?sport=soccer|basketball` returns `{ games, failedLeagues, fetchedAt }` with games normalized to a typed shape (numeric scores, ISO start times, `isLive` flag) instead of raw feed payloads.
+
+## Local setup
+
+```bash
+npm install
+cp .env.example .env   # optional — see below
+npm run dev
+```
+
+Environment variables (both optional):
+
+| Variable | Purpose |
 |---|---|
-| Soccer | Premier League |
-| Soccer | La Liga |
-| Basketball | NBA |
+| `DATABASE_URL` | PostgreSQL connection string for game-history persistence. Without it, the app runs read-only against the live feed. |
+| `SPORTS_API_KEY` | TheSportsDB key. Defaults to the public free-tier demo key. |
 
-League selections are configurable and can be expanded to include additional competitions.
+```bash
+npm test        # Vitest unit tests
+npm run lint    # ESLint
+npm run build   # production build (no env vars needed; postinstall runs prisma generate)
+```
 
-## Data Notes
+## Data notes
 
-Live in-game data availability varies by sport and league on the free tier of TheSportsDB. Soccer coverage is generally reliable; basketball live scores are less consistent, so the app falls back to scheduled/upcoming game data when live scores aren't available. Player rosters are static (bio-level) data rather than live, in-game statistics.
+Live in-game data availability varies by sport and league on TheSportsDB's free tier. Soccer coverage is generally reliable; basketball live scores are less consistent, so the app falls back to scheduled/upcoming games when no live scores are available. Rosters are static bio-level data, not live in-game statistics.
 
-## Live Demo
+## Live demo
 
-Deployed on Vercel — scores update automatically as games progress.
+Not currently deployed with a public URL. The app is Vercel-ready (set `DATABASE_URL` there to enable persistence) — demo link will be added once deployed.
+
+## Roadmap
+
+- League standings and recent-form (W/D/L) analytics from persisted history
+- Match detail view with scorers/events where the feed provides them
+- More leagues (config-only change in `lib/leagues.ts`)
+- CI workflow running lint + tests + build
+
+## License
+
+MIT — see [LICENSE](LICENSE).

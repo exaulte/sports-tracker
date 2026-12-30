@@ -5,15 +5,14 @@ export default function CursorGlow() {
   const [position, setPosition] = useState({ x: -100, y: -100 });
 
   useEffect(() => {
-    const handleMove = (e: MouseEvent) => {
-      setPosition({ x: e.clientX, y: e.clientY });
-    };
+    const handleMove = (e: MouseEvent) => setPosition({ x: e.clientX, y: e.clientY });
     window.addEventListener('mousemove', handleMove);
     return () => window.removeEventListener('mousemove', handleMove);
   }, []);
 
   return (
     <div
+      aria-hidden="true"
       className="pointer-events-none fixed z-50 rounded-full"
       style={{
         left: position.x,

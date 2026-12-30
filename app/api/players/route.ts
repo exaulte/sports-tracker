@@ -1,21 +1,21 @@
 import { NextResponse } from 'next/server';
+import { fetchPlayers } from '../../../lib/sportsdb';
 
-const API_KEY = process.env.SPORTS_API_KEY || '3';
-const BASE_URL = `https://www.thesportsdb.com/api/v1/json/${API_KEY}`;
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const teamId = searchParams.get('teamId');
 
-  if (!teamId) {
-    return NextResponse.json({ error: 'teamId required' }, { status: 400 });
+  if (!teamId || !/^\d+$/.test(teamId)) {
+    return NextResponse.json({ error: 'A numeric teamId is required' }, { status: 400 });
   }
 
-  const res = await fetch(`${BASE_URL}/lookup_all_players.php?id=${teamId}`);
-  if (!res.ok) {
-    return NextResponse.json({ players: [] });
+  try {
+    const players = await fetchPlayers(teamId);
+    return NextResponse.json({ players });
+  } catch (err) {
+    console.error('Roster fetch failed:', err);
+    return NextResponse.json({ players: [], error: 'Roster unavailable' }, { status: 502 });
   }
-
-  const data = await res.json();
-  return NextResponse.json({ players: data.player ?? [] });
 }

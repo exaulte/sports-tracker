@@ -1,7 +1,12 @@
 /**
  * Pure head-to-head logic for the match-detail view.
+ *
+ * ESPN has no head-to-head endpoint, so history is derived from one team's
+ * season schedule: finished games against the other team. That means only
+ * meetings from the current season are found — the UI says so honestly.
  */
 import { normalizeEvents, type Game, type RawEvent } from './games';
+import type { League } from './leagues';
 
 export interface HeadToHeadSummary {
   meetings: Game[];
@@ -11,28 +16,27 @@ export interface HeadToHeadSummary {
 }
 
 /**
- * Normalize raw H2H events (from both "A_vs_B" and "B_vs_A" searches):
- * dedupe by id, drop the current fixture, keep only finished meetings
- * between the two named teams, newest first, capped at `limit`.
- * Wins are counted from the perspective of `homeTeam`/`awayTeam` as named
- * in the current fixture, regardless of who was home in past meetings.
+ * From a team's schedule events, keep finished meetings between the two
+ * team ids: dedupe, drop the current fixture, newest first, capped.
+ * Wins counted from the current fixture's home/away perspective.
  */
 export function summarizeHeadToHead(
-  rawEvents: RawEvent[],
-  homeTeam: string,
-  awayTeam: string,
+  scheduleEvents: RawEvent[],
+  league: League,
+  homeTeamId: string,
+  awayTeamId: string,
   excludeEventId?: string | null,
   limit = 5,
 ): HeadToHeadSummary {
   const seen = new Set<string>();
-  const meetings = normalizeEvents(rawEvents, '')
+  const meetings = normalizeEvents(scheduleEvents, league)
     .filter((g) => {
       if (excludeEventId && g.id === excludeEventId) return false;
       if (seen.has(g.id)) return false;
       seen.add(g.id);
-      const teams = new Set([g.homeTeam.toLowerCase(), g.awayTeam.toLowerCase()]);
-      if (!teams.has(homeTeam.toLowerCase()) || !teams.has(awayTeam.toLowerCase())) return false;
-      return g.homeScore !== null && g.awayScore !== null;
+      const ids = new Set([g.homeTeamId, g.awayTeamId]);
+      if (!ids.has(homeTeamId) || !ids.has(awayTeamId)) return false;
+      return g.state === 'post' && g.homeScore !== null && g.awayScore !== null;
     })
     .sort((a, b) => {
       const ta = a.startTime ? Date.parse(a.startTime) : 0;
@@ -49,14 +53,9 @@ export function summarizeHeadToHead(
       draws += 1;
       continue;
     }
-    const winner = (m.homeScore ?? 0) > (m.awayScore ?? 0) ? m.homeTeam : m.awayTeam;
-    if (winner.toLowerCase() === homeTeam.toLowerCase()) homeWins += 1;
+    const winnerId = (m.homeScore ?? 0) > (m.awayScore ?? 0) ? m.homeTeamId : m.awayTeamId;
+    if (winnerId === homeTeamId) homeWins += 1;
     else awayWins += 1;
   }
   return { meetings, homeWins, awayWins, draws };
-}
-
-/** TheSportsDB searchevents query value, e.g. "Arsenal_vs_Chelsea". */
-export function headToHeadQuery(homeTeam: string, awayTeam: string): string {
-  return `${homeTeam.trim().replace(/\s+/g, '_')}_vs_${awayTeam.trim().replace(/\s+/g, '_')}`;
 }

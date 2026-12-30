@@ -2,113 +2,164 @@ import { describe, expect, it } from 'vitest';
 import {
   dedupeGames,
   groupByLeague,
-  isLiveStatus,
   normalizeEvent,
   normalizeEvents,
   parseScore,
-  parseStartTime,
   prepareGames,
   sortGames,
+  statusLabel,
   type Game,
+  type RawEvent,
 } from '../lib/games';
+import { LEAGUES } from '../lib/leagues';
 
-const raw = (over: Record<string, unknown> = {}) => ({
-  idEvent: '1',
-  idLeague: '4328',
-  idHomeTeam: '10',
-  idAwayTeam: '11',
-  strHomeTeam: 'Arsenal',
-  strAwayTeam: 'Chelsea',
-  intHomeScore: '2',
-  intAwayScore: '1',
-  strStatus: '2H',
-  dateEvent: '2026-12-30',
-  strTime: '20:00:00',
-  ...over,
-});
+const PL = LEAGUES.soccer[0];
+
+// Trimmed from a real ESPN scoreboard payload (2026-12-30):
+// Fulham 1-2 Arsenal, full time at Craven Cottage.
+const finished: RawEvent = {
+  id: '401879191',
+  date: '2026-12-30T19:30Z',
+  competitions: [
+    {
+      venue: { fullName: 'Craven Cottage' },
+      status: {
+        displayClock: "90'+5'",
+        period: 2,
+        type: {
+          state: 'post',
+          completed: true,
+          description: 'Full Time',
+          detail: 'FT',
+          shortDetail: 'FT',
+        },
+      },
+      competitors: [
+        {
+          homeAway: 'home',
+          score: '1',
+          form: 'WDLWL',
+          team: {
+            id: '370',
+            displayName: 'Fulham',
+            logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/370.png',
+          },
+        },
+        {
+          homeAway: 'away',
+          score: '2',
+          form: 'WWWDW',
+          team: {
+            id: '359',
+            displayName: 'Arsenal',
+            logo: 'https://a.espncdn.com/i/teamlogos/soccer/500/359.png',
+          },
+        },
+      ],
+    },
+  ],
+};
+
+// Trimmed real pre-game payload: ESPN reports score "0" before kickoff.
+const scheduled: RawEvent = {
+  id: '401882754',
+  date: '2027-01-02T20:00Z',
+  competitions: [
+    {
+      venue: { fullName: 'RCDE Stadium' },
+      status: {
+        type: {
+          state: 'pre',
+          completed: false,
+          description: 'Scheduled',
+          detail: 'Sat, January 2nd at 3:00 PM EST',
+          shortDetail: 'Scheduled',
+        },
+      },
+      competitors: [
+        { homeAway: 'home', score: '0', team: { id: '88', displayName: 'Espanyol' } },
+        { homeAway: 'away', score: '0', team: { id: '83', displayName: 'Barcelona' } },
+      ],
+    },
+  ],
+};
+
+const live: RawEvent = {
+  id: 'live1',
+  date: '2026-12-30T20:00Z',
+  competitions: [
+    {
+      status: {
+        displayClock: "67'",
+        period: 2,
+        type: { state: 'in', completed: false, detail: "67'", shortDetail: "67'" },
+      },
+      competitors: [
+        { homeAway: 'home', score: '2', team: { id: '363', displayName: 'Chelsea' } },
+        { homeAway: 'away', score: '1', team: { id: '364', displayName: 'Liverpool' } },
+      ],
+    },
+  ],
+};
 
 describe('parseScore', () => {
   it('parses strings and numbers', () => {
     expect(parseScore('3')).toBe(3);
     expect(parseScore(0)).toBe(0);
-    expect(parseScore('0')).toBe(0);
+    expect(parseScore({ value: 2 })).toBe(2); // team-schedule shape
   });
   it('returns null for missing/junk/negative', () => {
-    expect(parseScore(null)).toBeNull();
-    expect(parseScore(undefined)).toBeNull();
-    expect(parseScore('')).toBeNull();
-    expect(parseScore('abc')).toBeNull();
-    expect(parseScore('-1')).toBeNull();
+    for (const v of [null, undefined, '', 'abc', '-1']) expect(parseScore(v)).toBeNull();
   });
 });
 
-describe('isLiveStatus', () => {
-  it('treats in-play statuses as live', () => {
-    for (const s of ['1H', '2H', 'HT', 'Q3', "67'"]) expect(isLiveStatus(s)).toBe(true);
-  });
-  it('treats finished/not-started/missing as not live', () => {
-    for (const s of ['FT', 'AET', 'NS', 'Not Started', 'Postponed', '', null, undefined]) {
-      expect(isLiveStatus(s)).toBe(false);
-    }
-  });
-});
-
-describe('parseStartTime', () => {
-  it('builds ISO time and tolerates missing time', () => {
-    expect(parseStartTime('2026-12-30', '20:00:00')).toBe('2026-12-30T20:00:00.000Z');
-    expect(parseStartTime('2026-12-30', null)).toBe('2026-12-30T00:00:00.000Z');
-  });
-  it('returns null without a date', () => {
-    expect(parseStartTime(null, '20:00:00')).toBeNull();
-    expect(parseStartTime('not-a-date', null)).toBeNull();
+describe('statusLabel', () => {
+  it('labels pre/in/post from ESPN state', () => {
+    expect(statusLabel(scheduled)).toBe('Scheduled'); // not the full date detail
+    expect(statusLabel(live)).toBe("67'");
+    expect(statusLabel(finished)).toBe('FT');
   });
 });
 
 describe('normalizeEvent', () => {
-  it('maps a full event to a typed Game', () => {
-    const game = normalizeEvent(raw(), 'Premier League');
-    expect(game).toMatchObject({
-      id: '1',
+  it('maps a finished ESPN event to a typed Game', () => {
+    expect(normalizeEvent(finished, PL)).toMatchObject({
+      id: '401879191',
       league: 'Premier League',
-      homeTeam: 'Arsenal',
-      homeScore: 2,
-      awayScore: 1,
-      isLive: true,
+      leagueId: 'eng.1',
+      homeTeamId: '370',
+      awayTeamId: '359',
+      homeTeam: 'Fulham',
+      awayTeam: 'Arsenal',
+      homeScore: 1,
+      awayScore: 2,
+      status: 'FT',
+      state: 'post',
+      startTime: '2026-12-30T19:30:00.000Z',
+      isLive: false,
+      venue: 'Craven Cottage',
     });
-  });
-  it('drops events missing id or teams', () => {
-    expect(normalizeEvent(raw({ idEvent: null }), 'PL')).toBeNull();
-    expect(normalizeEvent(raw({ strHomeTeam: null }), 'PL')).toBeNull();
-    expect(normalizeEvents([raw(), raw({ idEvent: null })], 'PL')).toHaveLength(1);
-  });
-  it('keeps venue/round/badges/thumb when present, nulls when absent', () => {
-    const game = normalizeEvent(
-      raw({
-        strVenue: ' Emirates Stadium ',
-        intRound: 18,
-        strHomeTeamBadge: 'https://www.thesportsdb.com/images/media/team/badge/ars.png',
-        strAwayTeamBadge: '',
-        strThumb: null,
-      }),
-      'PL',
-    );
-    expect(game?.venue).toBe('Emirates Stadium');
-    expect(game?.round).toBe('18');
-    expect(game?.homeBadge).toContain('ars.png');
-    expect(game?.awayBadge).toBeNull();
-    expect(game?.thumb).toBeNull();
-    const bare = normalizeEvent(raw(), 'PL');
-    expect(bare?.venue).toBeNull();
-    expect(bare?.round).toBeNull();
+    expect(normalizeEvent(finished, PL)?.homeBadge).toContain('370.png');
   });
 
-  it('keeps unplayed games scoreless and not live', () => {
-    const game = normalizeEvent(
-      raw({ intHomeScore: null, intAwayScore: null, strStatus: 'NS' }),
-      'PL',
-    );
+  it('keeps scheduled games scoreless despite ESPN "0" scores', () => {
+    const game = normalizeEvent(scheduled, LEAGUES.soccer[1]);
     expect(game?.homeScore).toBeNull();
+    expect(game?.awayScore).toBeNull();
+    expect(game?.state).toBe('pre');
     expect(game?.isLive).toBe(false);
+  });
+
+  it('marks in-progress games live with scores', () => {
+    const game = normalizeEvent(live, PL);
+    expect(game?.isLive).toBe(true);
+    expect(game?.homeScore).toBe(2);
+  });
+
+  it('drops events missing id or a competitor', () => {
+    expect(normalizeEvent({ ...finished, id: null }, PL)).toBeNull();
+    expect(normalizeEvent({ id: 'x', competitions: [{ competitors: [] }] }, PL)).toBeNull();
+    expect(normalizeEvents([finished, { id: null }], PL)).toHaveLength(1);
   });
 });
 
@@ -116,7 +167,7 @@ describe('dedupe/sort/group', () => {
   const game = (over: Partial<Game>): Game => ({
     id: 'x',
     league: 'Premier League',
-    leagueId: '4328',
+    leagueId: 'eng.1',
     homeTeamId: null,
     awayTeamId: null,
     homeTeam: 'A',
@@ -124,6 +175,7 @@ describe('dedupe/sort/group', () => {
     homeScore: null,
     awayScore: null,
     status: null,
+    state: 'pre',
     startTime: null,
     isLive: false,
     venue: null,
@@ -135,27 +187,40 @@ describe('dedupe/sort/group', () => {
   });
 
   it('dedupes by id keeping first', () => {
-    const games = [game({ id: '1', homeScore: 1 }), game({ id: '1', homeScore: 9 }), game({ id: '2' })];
-    const out = dedupeGames(games);
+    const out = dedupeGames([
+      game({ id: '1', homeScore: 1 }),
+      game({ id: '1', homeScore: 9 }),
+      game({ id: '2' }),
+    ]);
     expect(out).toHaveLength(2);
     expect(out[0].homeScore).toBe(1);
   });
 
-  it('sorts live first, then earliest start, unknown times last', () => {
+  it('sorts live, then upcoming soonest, then finished most recent, unknown last', () => {
+    const now = Date.parse('2026-12-30T21:00:00.000Z');
     const games = [
-      game({ id: 'late', startTime: '2026-12-30T22:00:00.000Z' }),
-      game({ id: 'live', isLive: true, startTime: '2026-12-30T23:00:00.000Z' }),
+      game({ id: 'finished-old', state: 'post', startTime: '2026-12-29T20:00:00.000Z' }),
+      game({ id: 'upcoming-late', startTime: '2027-01-02T20:00:00.000Z' }),
+      game({ id: 'live', state: 'in', isLive: true, startTime: '2026-12-30T20:00:00.000Z' }),
       game({ id: 'unknown' }),
-      game({ id: 'early', startTime: '2026-12-30T18:00:00.000Z' }),
+      game({ id: 'finished-recent', state: 'post', startTime: '2026-12-30T19:30:00.000Z' }),
+      game({ id: 'upcoming-soon', startTime: '2027-01-01T20:00:00.000Z' }),
     ];
-    expect(sortGames(games).map((g) => g.id)).toEqual(['live', 'early', 'late', 'unknown']);
+    expect(sortGames(games, now).map((g) => g.id)).toEqual([
+      'live',
+      'upcoming-soon',
+      'upcoming-late',
+      'finished-recent',
+      'finished-old',
+      'unknown',
+    ]);
   });
 
   it('groups by league and prepareGames dedupes+sorts', () => {
     const games = [
       game({ id: '1', league: 'La Liga' }),
       game({ id: '1', league: 'La Liga' }),
-      game({ id: '2', league: 'Premier League', isLive: true }),
+      game({ id: '2', league: 'Premier League', isLive: true, state: 'in' }),
     ];
     expect(Object.keys(groupByLeague(games)).sort()).toEqual(['La Liga', 'Premier League']);
     expect(prepareGames(games).map((g) => g.id)).toEqual(['2', '1']);

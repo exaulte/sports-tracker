@@ -1,25 +1,26 @@
 /**
- * Pure standings logic: season derivation + TheSportsDB table normalization.
+ * Pure standings logic: season derivation + ESPN table normalization.
  * Kept free of fetch/React so it can be unit-tested directly.
  */
 import type { SportKey } from './leagues';
 
 export type FormResult = 'W' | 'D' | 'L';
 
-export interface RawTableRow {
-  intRank?: string | number | null;
-  idTeam?: string | null;
-  strTeam?: string | null;
-  strBadge?: string | null;
-  intPlayed?: string | number | null;
-  intWin?: string | number | null;
-  intDraw?: string | number | null;
-  intLoss?: string | number | null;
-  intGoalsFor?: string | number | null;
-  intGoalsAgainst?: string | number | null;
-  intGoalDifference?: string | number | null;
-  intPoints?: string | number | null;
-  strForm?: string | null;
+export interface RawStandingStat {
+  name?: string | null;
+  value?: number | null;
+  displayValue?: string | null;
+  [key: string]: unknown;
+}
+
+export interface RawStandingEntry {
+  team?: {
+    id?: string | null;
+    displayName?: string | null;
+    logos?: Array<{ href?: string | null }> | null;
+  } | null;
+  note?: { description?: string | null; rank?: number | null } | null;
+  stats?: RawStandingStat[] | null;
   [key: string]: unknown;
 }
 
@@ -38,7 +39,7 @@ export interface StandingRow {
   points: number | null;
   /** Wins / (wins+losses), 0..1 — meaningful for NBA; null when unknown. */
   winPct: number | null;
-  /** Last results, oldest first, max 5. Empty when the feed gives no form. */
+  /** Last results, oldest first, max 5. ESPN standings carry no form: []. */
   form: FormResult[];
 }
 
@@ -50,9 +51,9 @@ export interface LeagueStandings {
 }
 
 /**
- * TheSportsDB season label, e.g. "2025-2026".
- * Soccer seasons start in August; NBA seasons start in October.
- * Dates before the start month belong to the season that began last year.
+ * Season label, e.g. "2026-2027", derived from the calendar as a fallback
+ * when the feed does not name the season. Soccer seasons start in August;
+ * NBA seasons start in October.
  */
 export function seasonForSport(sport: SportKey, date: Date = new Date()): string {
   const startMonth = sport === 'basketball' ? 9 : 7; // 0-based: Oct / Aug
@@ -60,16 +61,9 @@ export function seasonForSport(sport: SportKey, date: Date = new Date()): string
   return `${startYear}-${startYear + 1}`;
 }
 
-function parseIntOrNull(value: string | number | null | undefined): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const n = typeof value === 'number' ? value : Number.parseInt(value, 10);
-  return Number.isFinite(n) ? n : null;
-}
-
 /**
- * Parse a form string like "WWDLW" (or "W W D L W") into results, oldest
- * first, keeping at most the last five. Unknown characters are dropped;
- * a missing/empty string yields [] — we never invent form.
+ * Parse a form string like "WWDLW" into results, oldest first, keeping at
+ * most the last five. Unknown characters are dropped; missing yields [].
  */
 export function parseForm(value: string | null | undefined): FormResult[] {
   if (!value) return [];
@@ -80,41 +74,69 @@ export function parseForm(value: string | null | undefined): FormResult[] {
   return results.slice(-5);
 }
 
-export function normalizeStandingRow(raw: RawTableRow, fallbackPosition: number): StandingRow | null {
-  if (!raw.strTeam) return null;
-  const wins = parseIntOrNull(raw.intWin);
-  const losses = parseIntOrNull(raw.intLoss);
-  const goalsFor = parseIntOrNull(raw.intGoalsFor);
-  const goalsAgainst = parseIntOrNull(raw.intGoalsAgainst);
-  const gd = parseIntOrNull(raw.intGoalDifference);
+function statMap(entry: RawStandingEntry): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const stat of entry.stats ?? []) {
+    if (stat.name && typeof stat.value === 'number' && Number.isFinite(stat.value)) {
+      map.set(stat.name, stat.value);
+    }
+  }
+  return map;
+}
+
+export function normalizeStandingEntry(
+  raw: RawStandingEntry,
+  fallbackPosition: number,
+): StandingRow | null {
+  if (!raw.team?.displayName) return null;
+  const stats = statMap(raw);
+  const get = (name: string): number | null => {
+    const value = stats.get(name);
+    return value === undefined ? null : Math.round(value);
+  };
+  const wins = get('wins');
+  const losses = get('losses');
+  const goalsFor = get('pointsFor');
+  const goalsAgainst = get('pointsAgainst');
+  const gd = get('pointDifferential');
+  const winPercent = stats.get('winPercent');
   return {
-    position: parseIntOrNull(raw.intRank) ?? fallbackPosition,
-    teamId: raw.idTeam ? String(raw.idTeam) : null,
-    team: raw.strTeam,
-    badge: raw.strBadge?.trim() ? raw.strBadge.trim() : null,
-    played: parseIntOrNull(raw.intPlayed),
+    // Soccer tables carry `rank`; NBA conference tables carry `playoffSeed`.
+    position: get('rank') ?? get('playoffSeed') ?? fallbackPosition,
+    teamId: raw.team.id ? String(raw.team.id) : null,
+    team: raw.team.displayName,
+    badge: raw.team.logos?.[0]?.href?.trim() || null,
+    played: get('gamesPlayed') ?? (wins !== null && losses !== null ? wins + losses : null),
     wins,
-    draws: parseIntOrNull(raw.intDraw),
+    draws: get('ties'),
     losses,
     goalsFor,
     goalsAgainst,
-    goalDifference: gd ?? (goalsFor !== null && goalsAgainst !== null ? goalsFor - goalsAgainst : null),
-    points: parseIntOrNull(raw.intPoints),
+    goalDifference:
+      gd ?? (goalsFor !== null && goalsAgainst !== null ? goalsFor - goalsAgainst : null),
+    // ESPN's NBA "points" stat is a differential-like number, not standings
+    // points; only soccer points are meaningful here. Caller distinguishes
+    // via draws: soccer rows have ties, NBA rows do not.
+    points: stats.has('ties') ? get('points') : null,
     winPct:
-      wins !== null && losses !== null && wins + losses > 0 ? wins / (wins + losses) : null,
-    form: parseForm(raw.strForm),
+      winPercent !== undefined
+        ? winPercent
+        : wins !== null && losses !== null && wins + losses > 0
+          ? wins / (wins + losses)
+          : null,
+    form: [],
   };
 }
 
-/** Normalize + order a league table. Feed rank wins; ties fall back to points/GD/GF (soccer) or win% (NBA). */
+/** Normalize + order a league/conference table by feed position. */
 export function normalizeStandings(
-  rawRows: RawTableRow[],
+  rawEntries: RawStandingEntry[],
   league: string,
   leagueId: string,
   season: string,
 ): LeagueStandings {
-  const rows = rawRows
-    .map((raw, i) => normalizeStandingRow(raw, i + 1))
+  const rows = rawEntries
+    .map((raw, i) => normalizeStandingEntry(raw, i + 1))
     .filter((r): r is StandingRow => r !== null)
     .sort((a, b) => {
       if (a.position !== b.position) return a.position - b.position;

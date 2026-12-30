@@ -14,9 +14,9 @@ const arsenal: FavoriteTeam = { id: '10', name: 'Arsenal' };
 const lakers: FavoriteTeam = { id: '20', name: 'Lakers' };
 
 const game = (over: Partial<Game>): Game => ({
-  id: 'x', league: 'Premier League', leagueId: '4328',
+  id: 'x', league: 'Premier League', leagueId: 'eng.1',
   homeTeamId: null, awayTeamId: null, homeTeam: 'A', awayTeam: 'B',
-  homeScore: null, awayScore: null, status: null, startTime: null,
+  homeScore: null, awayScore: null, status: null, state: 'pre', startTime: null,
   isLive: false, venue: null, round: null, homeBadge: null, awayBadge: null,
   thumb: null, ...over,
 });

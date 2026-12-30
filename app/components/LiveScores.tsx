@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { LEAGUES, type SportKey } from '../../lib/leagues';
 import type { Game } from '../../lib/games';
-import type { Player } from '../../lib/sportsdb';
+import type { Player } from '../../lib/espn';
 import type { LeagueStandings } from '../../lib/standings';
 import type { HeadToHeadSummary } from '../../lib/match';
 import { filterFavoriteGames, sortFavoritesFirst } from '../../lib/favorites';
@@ -13,7 +13,6 @@ import Standings from './Standings';
 interface GamesResponse {
   games: Game[];
   failedLeagues: string[];
-  sources?: Record<string, string>;
   fetchedAt: string;
 }
 
@@ -120,7 +119,7 @@ export default function LiveScores() {
     if (view === 'standings') void fetchStandings(sport);
   }, [view, sport, fetchStandings]);
 
-  const toggleRoster = async (teamId: string | null) => {
+  const toggleRoster = async (teamId: string | null, leagueId: string | null) => {
     if (!teamId) return;
     if (expandedTeam === teamId) {
       setExpandedTeam(null);
@@ -131,7 +130,7 @@ export default function LiveScores() {
     if (!rosterCache[teamId]) {
       setRosterLoading(teamId);
       try {
-        const res = await fetch(`/api/players?teamId=${teamId}`);
+        const res = await fetch(`/api/players?teamId=${teamId}&league=${leagueId ?? ''}`);
         if (!res.ok) throw new Error(`Request failed (${res.status})`);
         const data = (await res.json()) as { players: Player[] };
         setRosterCache((prev) => ({ ...prev, [teamId]: data.players ?? [] }));
@@ -154,8 +153,9 @@ export default function LiveScores() {
       setH2hLoading(game.id);
       try {
         const params = new URLSearchParams({
-          home: game.homeTeam,
-          away: game.awayTeam,
+          league: game.leagueId ?? '',
+          homeTeamId: game.homeTeamId ?? '',
+          awayTeamId: game.awayTeamId ?? '',
           excludeId: game.id,
         });
         const res = await fetch(`/api/match?${params.toString()}`);
@@ -204,7 +204,7 @@ export default function LiveScores() {
         )}
         <button
           type="button"
-          onClick={() => void toggleRoster(teamId)}
+          onClick={() => void toggleRoster(teamId, game.leagueId)}
           aria-expanded={teamId !== null && expandedTeam === teamId}
           className="font-semibold text-white text-left hover:text-blue-400 transition-colors"
         >
@@ -413,11 +413,11 @@ export default function LiveScores() {
                       {h2hLoading !== game.id && !h2hError && h2h && (
                         <>
                           {h2h.meetings.length === 0 ? (
-                            <p className="text-zinc-400">No past meetings found in the feed.</p>
+                            <p className="text-zinc-400">No meetings yet this season.</p>
                           ) : (
                             <>
                               <p className="text-xs text-zinc-400 mb-2">
-                                Last {h2h.meetings.length}: {game.homeTeam} {h2h.homeWins} wins ·{' '}
+                                This season: {game.homeTeam} {h2h.homeWins} wins ·{' '}
                                 {h2h.draws} draws · {game.awayTeam} {h2h.awayWins} wins
                               </p>
                               <ul className="grid gap-1">
@@ -456,10 +456,10 @@ export default function LiveScores() {
                         {rosterLoading !== expandedTeam && !rosterError && (
                           <div className="grid grid-cols-2 gap-2">
                             {(rosterCache[expandedTeam] || []).slice(0, 12).map((player) => (
-                              <div key={player.idPlayer} className="text-sm">
-                                <span className="text-white font-medium">{player.strPlayer}</span>
+                              <div key={player.id} className="text-sm">
+                                <span className="text-white font-medium">{player.name}</span>
                                 <span className="text-zinc-400 text-xs block">
-                                  {[player.strPosition, player.strNationality]
+                                  {[player.position, player.nationality]
                                     .filter(Boolean)
                                     .join(' · ')}
                                 </span>

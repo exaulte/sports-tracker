@@ -9,7 +9,8 @@ export interface FavoriteTeam {
   name: string;
 }
 
-export const FAVORITES_STORAGE_KEY = 'sports-tracker:favorites';
+// v2: team ids switched from TheSportsDB to ESPN, so old favorites can't match.
+export const FAVORITES_STORAGE_KEY = 'sports-tracker:favorites:v2';
 
 export function isFavorite(favorites: FavoriteTeam[], teamId: string | null): boolean {
   return teamId !== null && favorites.some((f) => f.id === teamId);

@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import { getPrisma } from '../../../lib/prisma';
 import { LEAGUES, isSportKey } from '../../../lib/leagues';
 import { normalizeEvents, prepareGames, type Game } from '../../../lib/games';
-import { fetchLeagueLive, fetchLeaguePast, fetchLeagueUpcoming } from '../../../lib/sportsdb';
-import { fetchLeagueWithFallback, type FeedSource } from '../../../lib/feed';
+import { fetchLeagueScoreboard } from '../../../lib/espn';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,27 +50,20 @@ export async function GET(req: Request) {
   const sportLabel = SPORT_LABEL[sportParam];
 
   // Fetch leagues in parallel; one league failing must not sink the rest.
-  // Per league: live -> upcoming -> recent results. Live scores appear to
-  // be premium-only on the free/demo key, so failure there must fall
-  // through instead of marking the league failed.
+  // Per league the scoreboard window covers the nearest matchday plus the
+  // next three days, so live, upcoming, and just-finished games all show.
   const results = await Promise.allSettled(
     LEAGUES[sportParam].map(async (league) => {
-      const { raw, source } = await fetchLeagueWithFallback({
-        live: () => fetchLeagueLive(league.id, sportLabel),
-        upcoming: () => fetchLeagueUpcoming(league.id),
-        recent: () => fetchLeaguePast(league.id),
-      });
-      return { games: normalizeEvents(raw, league.name), source };
+      const raw = await fetchLeagueScoreboard(league);
+      return normalizeEvents(raw, league);
     }),
   );
 
   const games: Game[] = [];
   const failedLeagues: string[] = [];
-  const sources: Record<string, FeedSource> = {};
   results.forEach((result, i) => {
     if (result.status === 'fulfilled') {
-      games.push(...result.value.games);
-      sources[LEAGUES[sportParam][i].name] = result.value.source;
+      games.push(...result.value);
     } else {
       failedLeagues.push(LEAGUES[sportParam][i].name);
       console.error(`League fetch failed: ${LEAGUES[sportParam][i].name}`, result.reason);
@@ -85,7 +77,6 @@ export async function GET(req: Request) {
   return NextResponse.json({
     games: prepared,
     failedLeagues,
-    sources,
     fetchedAt: new Date().toISOString(),
   });
 }

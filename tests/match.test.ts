@@ -1,53 +1,65 @@
 import { describe, expect, it } from 'vitest';
-import { headToHeadQuery, summarizeHeadToHead } from '../lib/match';
+import { summarizeHeadToHead } from '../lib/match';
+import type { RawEvent } from '../lib/games';
+import { LEAGUES } from '../lib/leagues';
 
-const meeting = (over: Record<string, unknown> = {}) => ({
-  idEvent: 'm1',
-  strHomeTeam: 'Arsenal',
-  strAwayTeam: 'Chelsea',
-  intHomeScore: '2',
-  intAwayScore: '1',
-  strStatus: 'FT',
-  dateEvent: '2026-05-01',
-  strTime: '16:30:00',
-  ...over,
+const PL = LEAGUES.soccer[0];
+
+const meeting = (
+  id: string,
+  date: string,
+  homeId: string,
+  home: string,
+  homeScore: string,
+  awayId: string,
+  away: string,
+  awayScore: string,
+  state = 'post',
+): RawEvent => ({
+  id,
+  date,
+  competitions: [
+    {
+      status: { type: { state, shortDetail: state === 'post' ? 'FT' : 'Scheduled' } },
+      competitors: [
+        { homeAway: 'home', score: homeScore, team: { id: homeId, displayName: home } },
+        { homeAway: 'away', score: awayScore, team: { id: awayId, displayName: away } },
+      ],
+    },
+  ],
 });
 
-describe('headToHeadQuery', () => {
-  it('builds searchevents values', () => {
-    expect(headToHeadQuery('Arsenal', 'Chelsea')).toBe('Arsenal_vs_Chelsea');
-    expect(headToHeadQuery('Real Madrid', 'FC Barcelona')).toBe('Real_Madrid_vs_FC_Barcelona');
-  });
-});
+// Arsenal (359) schedule slice: meetings with Chelsea (363) plus noise.
+const schedule: RawEvent[] = [
+  meeting('m1', '2026-08-23T16:30Z', '359', 'Arsenal', '2', '363', 'Chelsea', '1'),
+  meeting('m1', '2026-08-23T16:30Z', '359', 'Arsenal', '2', '363', 'Chelsea', '1'), // dup
+  meeting('current', '2027-01-10T16:30Z', '363', 'Chelsea', '0', '359', 'Arsenal', '0', 'pre'),
+  meeting('m2', '2026-11-29T16:30Z', '363', 'Chelsea', '0', '359', 'Arsenal', '3'),
+  meeting('m3', '2026-09-20T16:30Z', '359', 'Arsenal', '1', '364', 'Liverpool', '1'), // other team
+];
 
 describe('summarizeHeadToHead', () => {
-  it('dedupes, excludes current fixture, sorts newest first, counts wins', () => {
-    const raw = [
-      meeting(),
-      meeting(), // duplicate from reverse-order search
-      meeting({ idEvent: 'current', intHomeScore: null, intAwayScore: null, dateEvent: '2026-12-30' }),
-      meeting({
-        idEvent: 'm2', strHomeTeam: 'Chelsea', strAwayTeam: 'Arsenal',
-        intHomeScore: '0', intAwayScore: '3', dateEvent: '2026-09-01',
-      }),
-      meeting({ idEvent: 'm3', intHomeScore: '1', intAwayScore: '1', dateEvent: '2025-12-01' }),
-      meeting({ idEvent: 'm4', strAwayTeam: 'Liverpool', dateEvent: '2026-10-01' }), // wrong teams
-      meeting({ idEvent: 'm5', intHomeScore: null, intAwayScore: null, dateEvent: '2027-01-01' }), // unplayed
-    ];
-    const summary = summarizeHeadToHead(raw, 'Arsenal', 'Chelsea', 'current');
-    expect(summary.meetings.map((m) => m.id)).toEqual(['m2', 'm1', 'm3']);
-    expect(summary.homeWins).toBe(2); // Arsenal won m1 (home) and m2 (away)
-    expect(summary.awayWins).toBe(0);
-    expect(summary.draws).toBe(1);
+  it('keeps finished meetings between the two ids, newest first, counts wins', () => {
+    const summary = summarizeHeadToHead(schedule, PL, '363', '359', 'current');
+    expect(summary.meetings.map((m) => m.id)).toEqual(['m2', 'm1']);
+    // Current fixture is Chelsea home: Arsenal won both meetings.
+    expect(summary.homeWins).toBe(0);
+    expect(summary.awayWins).toBe(2);
+    expect(summary.draws).toBe(0);
   });
 
-  it('caps meetings at the limit and handles empty input', () => {
-    const raw = Array.from({ length: 8 }, (_, i) =>
-      meeting({ idEvent: `m${i}`, dateEvent: `202${i}-01-01` }),
+  it('counts draws and caps at the limit; empty schedule is empty summary', () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      meeting(`d${i}`, `2026-0${i + 1}-01T16:30Z`, '359', 'Arsenal', '1', '363', 'Chelsea', '1'),
     );
-    expect(summarizeHeadToHead(raw, 'Arsenal', 'Chelsea').meetings).toHaveLength(5);
-    expect(summarizeHeadToHead([], 'Arsenal', 'Chelsea')).toEqual({
-      meetings: [], homeWins: 0, awayWins: 0, draws: 0,
+    const summary = summarizeHeadToHead(many, PL, '359', '363');
+    expect(summary.meetings).toHaveLength(5);
+    expect(summary.draws).toBe(5);
+    expect(summarizeHeadToHead([], PL, '359', '363')).toEqual({
+      meetings: [],
+      homeWins: 0,
+      awayWins: 0,
+      draws: 0,
     });
   });
 });

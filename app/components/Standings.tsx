@@ -74,8 +74,10 @@ export default function Standings({
       {standings.length === 0 && failedLeagues.length === 0 && (
         <p className="text-center text-zinc-400">No standings available right now.</p>
       )}
-      {standings.map((table) => (
-        <section key={table.leagueId} aria-label={`${table.league} standings`}>
+      {standings.map((table) => {
+        const showForm = table.rows.some((row) => row.form.length > 0);
+        return (
+        <section key={`${table.leagueId}-${table.league}`} aria-label={`${table.league} standings`}>
           <h2 className="text-lg font-bold text-white mb-1">{table.league}</h2>
           <p className="text-xs text-zinc-500 mb-3">{table.season} season</p>
           <div className="overflow-x-auto rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm">
@@ -96,7 +98,7 @@ export default function Standings({
                   ) : (
                     <th className="px-2 py-2 font-medium text-right">Win%</th>
                   )}
-                  <th className="px-3 py-2 font-medium">Form</th>
+                  {showForm && <th className="px-3 py-2 font-medium">Form</th>}
                 </tr>
               </thead>
               <tbody>
@@ -177,9 +179,11 @@ export default function Standings({
                           {row.winPct === null ? '–' : row.winPct.toFixed(3).replace(/^0/, '')}
                         </td>
                       )}
-                      <td className="px-3 py-2">
-                        <FormDots form={row.form} />
-                      </td>
+                      {showForm && (
+                        <td className="px-3 py-2">
+                          <FormDots form={row.form} />
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -199,7 +203,8 @@ export default function Standings({
             </p>
           )}
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }

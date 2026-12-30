@@ -1,10 +1,16 @@
 # Live Sports Tracker
 
-A real-time score tracker for soccer and basketball — Premier League, La Liga, and the NBA — with live scores, match status, and expandable team rosters.
+A real-time score tracker for soccer and basketball — Premier League, La Liga, and the NBA — with live scores, standings, favorite teams, match detail, and expandable team rosters.
+
+**Live demo:** https://sports-tracker-six.vercel.app
 
 ## Features
 
-- **Live scores** for Premier League and La Liga, refreshed every 15 seconds; NBA every 60 seconds. Live games sort first and carry a LIVE badge.
+- **Live scores** for Premier League and La Liga, refreshed every 15 seconds; NBA every 60 seconds. Live games sort first and carry a LIVE badge, with team badges when the feed provides them.
+- **Feed fallback chain** — live scores appear to be premium-only on TheSportsDB's free/demo key, so each league falls back live → upcoming fixtures → recent results, and is only reported unavailable if every source fails.
+- **Standings + form** — Scores/Standings toggle; league tables with W/D/L form dots, Champions League / relegation zone highlighting (soccer), and win% (NBA).
+- **Favorite teams** — star any team in scores or standings; favorites persist in localStorage, pin to the top of the scores list, highlight in the table, and can be isolated with the "Favorites only" filter.
+- **Match detail** — expand any game for kickoff (local time), venue, round, and head-to-head history (last meetings + win/draw summary).
 - **Expandable team rosters** — click any team name to see its players (cached after first load).
 - **Resilient data layer** — leagues are fetched in parallel with timeouts; if one league's feed fails, the rest still render and the UI says which league is missing. Error state with retry, last-updated timestamp, no loading flicker on background refresh.
 - **Persistent game history** in PostgreSQL (Neon) via Prisma — best-effort: if `DATABASE_URL` is unset or the DB is unreachable, scores still serve.
@@ -23,19 +29,27 @@ A real-time score tracker for soccer and basketball — Premier League, La Liga,
 ```
 app/
   page.tsx                  server shell
-  components/LiveScores.tsx client: polling, sport tabs, rosters
-  api/games/route.ts        parallel league fetch -> normalize -> sort -> persist (best-effort)
+  components/LiveScores.tsx client: polling, sport/view tabs, favorites, match detail, rosters
+  components/Standings.tsx  league tables with form dots + zone highlighting
+  components/useFavorites.ts localStorage-backed favorite teams (SSR-safe)
+  api/games/route.ts        parallel league fetch with fallback chain -> normalize -> persist (best-effort)
+  api/standings/route.ts    league tables for the current season, partial-failure tolerant
+  api/match/route.ts        head-to-head history for a fixture
   api/players/route.ts      roster lookup with param validation
 lib/
   leagues.ts                tracked leagues + sport validation
   games.ts                  pure logic: normalize, dedupe, live-first sort, grouping (unit-tested)
+  standings.ts              season derivation, table normalization, form parsing, zones (unit-tested)
+  favorites.ts              favorite-team helpers: toggle/pin/filter/parse (unit-tested)
+  match.ts                  head-to-head parsing + win/draw summary (unit-tested)
+  feed.ts                   live -> upcoming -> recent fallback chain (unit-tested)
   sportsdb.ts               TheSportsDB client (timeout, typed responses)
   prisma.ts                 lazy client; null when DATABASE_URL unset
 prisma/schema.prisma        Game model
-tests/games.test.ts         Vitest suite for lib/games.ts
+tests/                      Vitest suites for the pure lib/ logic (33 tests)
 ```
 
-`GET /api/games?sport=soccer|basketball` returns `{ games, failedLeagues, fetchedAt }` with games normalized to a typed shape (numeric scores, ISO start times, `isLive` flag) instead of raw feed payloads.
+`GET /api/games?sport=soccer|basketball` returns `{ games, failedLeagues, sources, fetchedAt }` with games normalized to a typed shape (numeric scores, ISO start times, `isLive` flag, venue/round/badges) instead of raw feed payloads; `sources` names which feed (live/upcoming/recent) served each league. `GET /api/standings?sport=...` returns `{ standings, failedLeagues, season, fetchedAt }`. `GET /api/match?home=...&away=...&excludeId=...` returns head-to-head `{ meetings, homeWins, awayWins, draws }`.
 
 ## Local setup
 
@@ -60,16 +74,17 @@ npm run build   # production build (no env vars needed; postinstall runs prisma 
 
 ## Data notes
 
-Live in-game data availability varies by sport and league on TheSportsDB's free tier. Soccer coverage is generally reliable; basketball live scores are less consistent, so the app falls back to scheduled/upcoming games when no live scores are available. Rosters are static bio-level data, not live in-game statistics.
+Live in-game data availability varies by sport and league on TheSportsDB's free tier. In production the live-scores endpoint failed for every league on the demo key (it appears to be premium-only), which is why the fallback chain exists: upcoming fixtures, then recent results, so the app always shows something real. Standings use `lookuptable.php` with a derived season label (soccer from August, NBA from October, e.g. `2026-2027`); form dots render only when the feed provides `strForm` — never invented. Head-to-head uses `searchevents.php` (`TeamA_vs_TeamB`, both orderings merged). Rosters are static bio-level data, not live in-game statistics.
 
 ## Live demo
 
-Not currently deployed with a public URL. The app is Vercel-ready (set `DATABASE_URL` there to enable persistence) — demo link will be added once deployed.
+https://sports-tracker-six.vercel.app — deployed on Vercel. Persistence is best-effort: set `DATABASE_URL` there to enable game-history storage.
 
 ## Roadmap
 
-- League standings and recent-form (W/D/L) analytics from persisted history
-- Match detail view with scorers/events where the feed provides them
+- Form/trend analytics computed from persisted history (not just the feed)
+- Match detail with scorers/events where the feed provides them
+- Kickoff countdowns and score-change highlighting
 - More leagues (config-only change in `lib/leagues.ts`)
 - CI workflow running lint + tests + build
 

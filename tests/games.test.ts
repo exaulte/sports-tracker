@@ -81,6 +81,27 @@ describe('normalizeEvent', () => {
     expect(normalizeEvent(raw({ strHomeTeam: null }), 'PL')).toBeNull();
     expect(normalizeEvents([raw(), raw({ idEvent: null })], 'PL')).toHaveLength(1);
   });
+  it('keeps venue/round/badges/thumb when present, nulls when absent', () => {
+    const game = normalizeEvent(
+      raw({
+        strVenue: ' Emirates Stadium ',
+        intRound: 18,
+        strHomeTeamBadge: 'https://www.thesportsdb.com/images/media/team/badge/ars.png',
+        strAwayTeamBadge: '',
+        strThumb: null,
+      }),
+      'PL',
+    );
+    expect(game?.venue).toBe('Emirates Stadium');
+    expect(game?.round).toBe('18');
+    expect(game?.homeBadge).toContain('ars.png');
+    expect(game?.awayBadge).toBeNull();
+    expect(game?.thumb).toBeNull();
+    const bare = normalizeEvent(raw(), 'PL');
+    expect(bare?.venue).toBeNull();
+    expect(bare?.round).toBeNull();
+  });
+
   it('keeps unplayed games scoreless and not live', () => {
     const game = normalizeEvent(
       raw({ intHomeScore: null, intAwayScore: null, strStatus: 'NS' }),
@@ -105,6 +126,11 @@ describe('dedupe/sort/group', () => {
     status: null,
     startTime: null,
     isLive: false,
+    venue: null,
+    round: null,
+    homeBadge: null,
+    awayBadge: null,
+    thumb: null,
     ...over,
   });
 

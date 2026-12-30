@@ -13,6 +13,11 @@ export interface RawEvent {
   intHomeScore?: string | number | null;
   intAwayScore?: string | number | null;
   strStatus?: string | null;
+  strVenue?: string | null;
+  intRound?: string | number | null;
+  strHomeTeamBadge?: string | null;
+  strAwayTeamBadge?: string | null;
+  strThumb?: string | null;
   dateEvent?: string | null;
   strTime?: string | null;
   [key: string]: unknown;
@@ -32,6 +37,11 @@ export interface Game {
   /** ISO timestamp, or null when the feed gives no usable date. */
   startTime: string | null;
   isLive: boolean;
+  venue: string | null;
+  round: string | null;
+  homeBadge: string | null;
+  awayBadge: string | null;
+  thumb: string | null;
 }
 
 const FINISHED = new Set(['ft', 'aet', 'pen', 'finished', 'final', 'match finished']);
@@ -77,6 +87,14 @@ export function normalizeEvent(raw: RawEvent, leagueName: string): Game | null {
     status,
     startTime: parseStartTime(raw.dateEvent, raw.strTime),
     isLive: isLiveStatus(status),
+    venue: raw.strVenue?.trim() ? raw.strVenue.trim() : null,
+    round:
+      raw.intRound === null || raw.intRound === undefined || raw.intRound === ''
+        ? null
+        : String(raw.intRound),
+    homeBadge: raw.strHomeTeamBadge?.trim() ? raw.strHomeTeamBadge.trim() : null,
+    awayBadge: raw.strAwayTeamBadge?.trim() ? raw.strAwayTeamBadge.trim() : null,
+    thumb: raw.strThumb?.trim() ? raw.strThumb.trim() : null,
   };
 }
 
